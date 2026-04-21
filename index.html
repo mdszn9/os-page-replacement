@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Page Replacement Algorithms — Step-by-Step Visualizer</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #fbbf24;
+    --good: #34d399;
+    --bad: #f87171;
+    --warn: #fb923c;
+    --lru-color: #60a5fa;
+    --lfu-color: #c084fc;
+    --opt-color: #34d399;
+    --fifo-color: #fb923c;
+    --border: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 18px;
+  }
+  .container { max-width: 1500px; margin: 0 auto; }
+  h1 { color: var(--accent); margin: 0 0 4px; font-size: 26px; }
+  .subtitle { color: var(--muted); margin-bottom: 16px; font-size: 13px; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .panel h2 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  /* Input bar */
+  .inputs {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 12px;
+    align-items: end;
+  }
+  .inputs label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .inputs input, .inputs select {
+    width: 100%;
+    padding: 8px 12px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 14px;
+  }
+  .inputs input[type="number"] { width: 80px; }
+
+  /* Algorithm tabs */
+  .algo-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .algo-tab {
+    padding: 8px 16px;
+    background: var(--panel-2);
+    border: 2px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    transition: all 0.2s;
+  }
+  .algo-tab:hover { color: var(--text); }
+  .algo-tab.active {
+    color: #000;
+    border-color: var(--accent);
+  }
+  .algo-tab[data-algo="LRU"].active { background: var(--lru-color); }
+  .algo-tab[data-algo="LFU"].active { background: var(--lfu-color); }
+  .algo-tab[data-algo="OPT"].active { background: var(--opt-color); }
+  .algo-tab[data-algo="FIFO"].active { background: var(--fifo-color); }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  button {
+    background: var(--accent);
+    color: #000;
+    border: none;
+    padding: 9px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+    transition: all 0.15s;
+  }
+  button:hover:not(:disabled) { background: #0ea5e9; transform: translateY(-1px); }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+  button.secondary { background: var(--panel-2); color: var(--text); }
+  button.secondary:hover:not(:disabled) { background: #475569; }
+  button.good { background: var(--good); }
+
+  .stats {
+    margin-left: auto;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .stats b { color: var(--text); }
+  .stats .fault { color: var(--bad); }
+  .stats .hit { color: var(--good); }
+
+  /* Main grid table */
+  .grid-wrap {
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+  table.grid {
+    border-collapse: collapse;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 13px;
+    min-width: 100%;
+  }
+  table.grid th, table.grid td {
+    border: 1px solid var(--border);
+    padding: 8px 6px;
+    text-align: center;
+    min-width: 36px;
+    transition: all 0.25s;
+  }
+  table.grid th {
+    background: var(--panel-2);
+    color: var(--text);
+    font-weight: 700;
+    font-size: 14px;
+    position: sticky;
+    top: 0;
+  }
+  table.grid td.row-label {
+    background: var(--panel-2);
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    text-align: right;
+    padding-right: 10px;
+    min-width: 80px;
+  }
+  table.grid th.ref-future {
+    color: var(--muted);
+    background: rgba(51, 65, 85, 0.5);
+  }
+  table.grid th.ref-current {
+    background: var(--accent);
+    color: #000;
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.5);
+  }
+  table.grid td.cell-future { background: rgba(15, 23, 42, 0.5); color: transparent; }
+  table.grid td.cell-empty { color: var(--muted); }
+  table.grid td.cell-hit {
+    background: rgba(52, 211, 153, 0.12);
+  }
+  table.grid td.cell-fault {
+    background: rgba(248, 113, 113, 0.12);
+  }
+  table.grid td.cell-hit.current-access {
+    background: var(--good);
+    color: #000;
+    font-weight: 700;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+  }
+  table.grid td.cell-fault.current-access {
+    background: var(--bad);
+    color: #000;
+    font-weight: 700;
+    box-shadow: 0 0 8px rgba(248, 113, 113, 0.6);
+  }
+  table.grid td.cell-evicted-marker {
+    background: rgba(251, 146, 60, 0.15);
+    text-decoration: line-through;
+    color: var(--warn);
+  }
+  table.grid tr.status-row td {
+    font-weight: 700;
+    font-size: 13px;
+    padding: 6px;
+  }
+  table.grid tr.status-row td.status-H { color: var(--good); background: rgba(52, 211, 153, 0.08); }
+  table.grid tr.status-row td.status-F { color: var(--bad); background: rgba(248, 113, 113, 0.08); }
+
+  /* Side panels */
+  .side-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 900px) { .side-grid { grid-template-columns: 1fr; } }
+
+  .meta-panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .meta-panel h3 {
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--accent-2);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .meta-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+    gap: 8px;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 12px;
+  }
+  .meta-item {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 10px;
+    text-align: center;
+  }
+  .meta-item .mp { color: var(--lru-color); font-weight: 700; font-size: 14px; }
+  .meta-item .mv { color: var(--muted); font-size: 10px; margin-top: 2px; }
+
+  /* Log */
+  .log-panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    max-height: 260px;
+    overflow-y: auto;
+  }
+  .log-panel h2 { margin: 0 0 8px; color: var(--accent); font-size: 13px; text-transform: uppercase; letter-spacing: 1px; }
+  .log {
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 11.5px;
+  }
+  .log .line {
+    padding: 4px 0;
+    border-bottom: 1px dashed rgba(71, 85, 105, 0.3);
+    display: flex;
+    gap: 8px;
+  }
+  .log .stepn { color: var(--accent); font-weight: 600; min-width: 28px; }
+  .log .line.hit .msg { color: var(--good); }
+  .log .line.fault .msg { color: var(--bad); }
+  .log .line.evict .msg { color: var(--warn); }
+  .log .line.note .msg { color: var(--muted); }
+
+  /* Summary */
+  .final-summary {
+    background: linear-gradient(135deg, var(--panel) 0%, #0c1628 100%);
+    border: 2px solid var(--good);
+    border-radius: 10px;
+    padding: 16px;
+    margin-top: 14px;
+    display: none;
+  }
+  .final-summary.show { display: block; }
+  .final-summary h3 {
+    margin: 0 0 10px;
+    color: var(--good);
+    font-size: 15px;
+  }
+  .final-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    font-family: "SF Mono", Menlo, monospace;
+  }
+  .final-stats .box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    text-align: center;
+  }
+  .final-stats .box .v { font-size: 28px; font-weight: 700; }
+  .final-stats .box .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
+
+  .legend {
+    display: flex; gap: 14px; flex-wrap: wrap;
+    margin-top: 10px; font-size: 11px; color: var(--muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid var(--border); }
+
+  .algo-hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: var(--bg);
+    border-left: 3px solid var(--accent-2);
+    border-radius: 0 4px 4px 0;
+  }
+  .algo-hint b { color: var(--accent-2); }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Page Replacement Algorithms — Step-by-Step</h1>
+  <div class="subtitle">
+    Visualize LRU, LFU, Optimal, and FIFO on any page reference string. Matches the textbook grid format.
+  </div>
+
+  <div class="panel">
+    <h2>Configuration</h2>
+    <div class="inputs">
+      <div>
+        <label for="refInput">Reference string (comma or space separated)</label>
+        <input type="text" id="refInput" value="1, 2, 3, 4, 4, 3, 2, 1, 5, 6, 2, 1, 2, 3, 7, 8, 3, 2, 1, 5" />
+      </div>
+      <div>
+        <label for="framesInput"># Frames</label>
+        <input type="number" id="framesInput" min="1" max="10" value="4" />
+      </div>
+      <div>
+        <button id="applyBtn" class="secondary">Apply & Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="algo-tabs">
+      <div class="algo-tab active" data-algo="LRU">LRU — Least Recently Used</div>
+      <div class="algo-tab" data-algo="LFU">LFU — Least Frequently Used</div>
+      <div class="algo-tab" data-algo="OPT">Optimal (Belady's)</div>
+      <div class="algo-tab" data-algo="FIFO">FIFO</div>
+    </div>
+    <div class="controls">
+      <button id="stepBtn">Step ▶</button>
+      <button id="autoBtn" class="secondary">Auto Run</button>
+      <button id="runAllBtn" class="secondary">Run to End</button>
+      <button id="resetBtn" class="secondary">Reset</button>
+      <span style="color:var(--muted);font-size:12px;margin-left:6px">Speed:</span>
+      <input type="range" id="speed" min="150" max="1500" value="600" style="flex:0 0 110px" />
+      <span class="stats">
+        Pos <b id="posN">0</b>/<b id="totalN">0</b> &nbsp;|&nbsp;
+        <span class="hit">Hits: <b id="hitN">0</b></span> &nbsp;
+        <span class="fault">Faults: <b id="faultN">0</b></span> &nbsp;|&nbsp;
+        Replacements: <b id="replN">0</b>
+      </span>
+    </div>
+    <div class="algo-hint" id="algoHint"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Frame Assignment Grid <span style="font-size:11px;color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0;margin-left:10px">the reference string runs across the top; each column shows the frame contents after processing that reference</span></h2>
+    <div class="grid-wrap">
+      <table class="grid" id="gridTable"></table>
+    </div>
+    <div class="legend">
+      <span><i style="background:rgba(52,211,153,0.4)"></i>Page hit column</span>
+      <span><i style="background:rgba(248,113,113,0.4)"></i>Page fault column</span>
+      <span><i style="background:var(--accent)"></i>Current reference</span>
+      <span><i style="background:rgba(251,146,60,0.3);border-color:var(--warn)"></i>Evicted (was here)</span>
+    </div>
+  </div>
+
+  <div class="side-grid">
+    <div class="meta-panel">
+      <h3 id="metaTitle">Algorithm state</h3>
+      <div class="meta-list" id="metaList"></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:10px" id="metaExplain"></div>
+    </div>
+    <div class="log-panel">
+      <h2>Step Log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div class="final-summary" id="finalSummary">
+    <h3>✓ Completed — Final Results (<span id="finalAlgo">LRU</span>)</h3>
+    <div class="final-stats">
+      <div class="box"><div class="v fault" style="color:var(--bad)" id="finalFaults">0</div><div class="l">Page Faults</div></div>
+      <div class="box"><div class="v" style="color:var(--good)" id="finalHits">0</div><div class="l">Page Hits</div></div>
+      <div class="box"><div class="v" style="color:var(--warn)" id="finalRepl">0</div><div class="l">Replacements</div></div>
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin-top:10px">Page faults = compulsory misses + replacements.  Replacements = faults that happened when all frames were full.</div>
+  </div>
+
+  <div class="panel" style="font-size:13px;color:var(--muted)">
+    <h2 style="color:var(--accent-2);font-size:14px">About the algorithms</h2>
+    <ul style="margin:6px 0 0 20px;padding:0">
+      <li><b style="color:var(--lru-color)">LRU (Least Recently Used)</b> — Evicts the page that has not been accessed for the longest time. Uses a recency order.</li>
+      <li><b style="color:var(--lfu-color)">LFU (Least Frequently Used)</b> — Evicts the page with the smallest access count. Ties broken by oldest-loaded (FIFO among ties). Counters reset when a page is reloaded.</li>
+      <li><b style="color:var(--opt-color)">Optimal (Belady's MIN)</b> — Evicts the page whose next use lies furthest in the future (or never). Requires lookahead — not implementable in practice, but gives a theoretical lower bound on faults.</li>
+      <li><b style="color:var(--fifo-color)">FIFO</b> — Evicts the page that was loaded first. Simple but can suffer Belady's anomaly.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+// =====================================================================
+// Simulator — returns the full trace for a given algorithm.
+// =====================================================================
+function simulate(refs, numFrames, algo) {
+  const frames = new Array(numFrames).fill(null);
+  // algorithm-specific state:
+  const loadOrder = new Array(numFrames).fill(-1); // for FIFO: order loaded
+  const lastUse = new Array(numFrames).fill(-1);   // for LRU: position of last use
+  const freq = new Array(numFrames).fill(0);       // for LFU: count
+  let loadCounter = 0;
+
+  const trace = [];
+
+  for (let i = 0; i < refs.length; i++) {
+    const r = refs[i];
+    const step = {
+      pos: i,
+      ref: r,
+      hit: false,
+      frames: null,      // frames *after* this step
+      frameIndex: -1,    // which frame r ended up in
+      evictedPage: null, // page evicted (null if no eviction)
+      evictFrame: -1,
+      explanation: "",
+      notes: [],
+      algo,
+      meta: null,        // snapshot of algorithm-specific metadata
+    };
+
+    const existingIdx = frames.indexOf(r);
+    if (existingIdx !== -1) {
+      // HIT
+      step.hit = true;
+      step.frameIndex = existingIdx;
+      lastUse[existingIdx] = i;
+      freq[existingIdx] += 1;
+      step.explanation = `HIT: page ${r} already in frame ${existingIdx}. No frame change.`;
+      if (algo === "LRU") step.notes.push(`LRU: page ${r} marked as most recently used (pos ${i}).`);
+      if (algo === "LFU") step.notes.push(`LFU: freq(${r}) → ${freq[existingIdx]}.`);
+    } else {
+      // FAULT
+      step.hit = false;
+      let target = frames.indexOf(null);
+      if (target === -1) {
+        // All frames full — pick victim per algorithm
+        target = chooseVictim(algo, refs, i, frames, loadOrder, lastUse, freq);
+        step.evictedPage = frames[target];
+        step.evictFrame = target;
+      }
+      step.frameIndex = target;
+      const victimDesc = step.evictedPage !== null
+        ? ` Evicted page ${step.evictedPage} from frame ${target} (${algo} victim).`
+        : ` Empty frame ${target} available.`;
+      step.explanation = `PAGE FAULT on ${r}.${victimDesc} Loaded ${r} into frame ${target}.`;
+
+      // Commit
+      frames[target] = r;
+      loadOrder[target] = ++loadCounter;
+      lastUse[target] = i;
+      freq[target] = 1; // reset/initialize counter on load
+
+      // Algorithm-specific narration of WHY the victim was chosen
+      if (step.evictedPage !== null) {
+        step.notes.push(victimReason(algo, refs, i, step.evictedPage, frames, lastUse, freq, loadOrder, target));
+      }
+    }
+
+    step.frames = frames.slice();
+    step.meta = snapshotMeta(algo, refs, i, frames, lastUse, freq, loadOrder);
+    trace.push(step);
+  }
+
+  return trace;
+}
+
+function chooseVictim(algo, refs, i, frames, loadOrder, lastUse, freq) {
+  switch (algo) {
+    case "FIFO": {
+      let min = Infinity, idx = 0;
+      for (let f = 0; f < frames.length; f++) {
+        if (loadOrder[f] < min) { min = loadOrder[f]; idx = f; }
+      }
+      return idx;
+    }
+    case "LRU": {
+      let min = Infinity, idx = 0;
+      for (let f = 0; f < frames.length; f++) {
+        if (lastUse[f] < min) { min = lastUse[f]; idx = f; }
+      }
+      return idx;
+    }
+    case "LFU": {
+      let min = Infinity, idx = 0, ageTie = Infinity;
+      for (let f = 0; f < frames.length; f++) {
+        if (freq[f] < min || (freq[f] === min && loadOrder[f] < ageTie)) {
+          min = freq[f]; idx = f; ageTie = loadOrder[f];
+        }
+      }
+      return idx;
+    }
+    case "OPT": {
+      // Replace page whose next use is farthest in future (or never)
+      let best = -1, idx = 0;
+      for (let f = 0; f < frames.length; f++) {
+        let next = Infinity;
+        for (let j = i + 1; j < refs.length; j++) {
+          if (refs[j] === frames[f]) { next = j; break; }
+        }
+        if (next > best) { best = next; idx = f; }
+      }
+      return idx;
+    }
+  }
+}
+
+function victimReason(algo, refs, i, victim, frames, lastUse, freq, loadOrder, victimFrame) {
+  switch (algo) {
+    case "FIFO":
+      return `FIFO victim: page ${victim} was loaded first (order #${loadOrder[victimFrame]}).`;
+    case "LRU": {
+      // NOTE: lastUse[victimFrame] now points to the NEW page, but we can explain from before:
+      const lus = frames.map((p, f) => `page ${p} (last used pos ${lastUse[f]})`);
+      return `LRU victim: page ${victim} — least recently used among current frames.`;
+    }
+    case "LFU":
+      return `LFU victim: page ${victim} had the smallest access count before being evicted.`;
+    case "OPT": {
+      const futures = frames.map((p, f) => {
+        let next = Infinity;
+        for (let j = i + 1; j < refs.length; j++) if (refs[j] === p) { next = j; break; }
+        return { p, next };
+      });
+      const fut = futures.find(x => x.p === victim);
+      return `Optimal victim: page ${victim} — its next use is ${fut && fut.next === Infinity ? "never" : `at position ${fut.next}`}, the farthest/absent among current frames.`;
+    }
+  }
+}
+
+function snapshotMeta(algo, refs, i, frames, lastUse, freq, loadOrder) {
+  return frames.map((p, f) => {
+    if (p === null) return { page: null, frame: f, value: "—", label: "" };
+    switch (algo) {
+      case "LRU":  return { page: p, frame: f, value: lastUse[f], label: "last used @" };
+      case "LFU":  return { page: p, frame: f, value: freq[f], label: "freq" };
+      case "FIFO": return { page: p, frame: f, value: loadOrder[f], label: "load #" };
+      case "OPT": {
+        let next = Infinity;
+        for (let j = i + 1; j < refs.length; j++) if (refs[j] === p) { next = j; break; }
+        return { page: p, frame: f, value: next === Infinity ? "∞" : next, label: "next use" };
+      }
+    }
+  });
+}
+
+// =====================================================================
+// UI state
+// =====================================================================
+const state = {
+  refs: [],
+  numFrames: 4,
+  algo: "LRU",
+  trace: [],
+  cursor: 0, // next step to play (0..trace.length)
+  autoTimer: null,
+};
+
+function parseRefs(s) {
+  return s.split(/[,\s]+/).map(x => x.trim()).filter(x => x.length).map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+}
+
+function rebuild() {
+  const inStr = document.getElementById("refInput").value;
+  const nf = parseInt(document.getElementById("framesInput").value, 10) || 4;
+  state.refs = parseRefs(inStr);
+  state.numFrames = Math.max(1, Math.min(10, nf));
+  state.trace = simulate(state.refs, state.numFrames, state.algo);
+  state.cursor = 0;
+  stopAuto();
+  document.getElementById("log").innerHTML = "";
+  document.getElementById("finalSummary").classList.remove("show");
+  document.getElementById("stepBtn").disabled = false;
+  document.getElementById("stepBtn").textContent = "Step ▶";
+  render();
+}
+
+// =====================================================================
+// Rendering
+// =====================================================================
+const algoHints = {
+  LRU: "<b>LRU</b>: on a fault, evict the page with the oldest 'last used' position. Hits update the timestamp.",
+  LFU: "<b>LFU</b>: on a fault, evict the page with the smallest access count (ties → oldest loaded). Counter starts at 1 on fresh load.",
+  OPT: "<b>Optimal</b>: on a fault, peek at future references; evict the page whose next use is farthest away (or never used again).",
+  FIFO: "<b>FIFO</b>: evict the page that was loaded first, regardless of how it has been used since.",
+};
+
+function render() {
+  document.getElementById("algoHint").innerHTML = algoHints[state.algo];
+  document.getElementById("posN").textContent = state.cursor;
+  document.getElementById("totalN").textContent = state.trace.length;
+  const upToNow = state.trace.slice(0, state.cursor);
+  const hits = upToNow.filter(s => s.hit).length;
+  const faults = upToNow.filter(s => !s.hit).length;
+  const repl = upToNow.filter(s => s.evictedPage !== null).length;
+  document.getElementById("hitN").textContent = hits;
+  document.getElementById("faultN").textContent = faults;
+  document.getElementById("replN").textContent = repl;
+  renderGrid();
+  renderMeta();
+  if (state.cursor >= state.trace.length && state.trace.length > 0) {
+    showFinal(hits, faults, repl);
+  }
+}
+
+function renderGrid() {
+  const table = document.getElementById("gridTable");
+  table.innerHTML = "";
+  const refs = state.refs;
+  const nf = state.numFrames;
+
+  // Header row: reference string
+  const thead = document.createElement("thead");
+  const trH = document.createElement("tr");
+  trH.appendChild(cell("th", "", "row-label", ""));
+  refs.forEach((r, i) => {
+    let cls = "";
+    if (i >= state.cursor) cls = "ref-future";
+    if (i === state.cursor - 1) cls = "ref-current";
+    trH.appendChild(cell("th", r, cls));
+  });
+  thead.appendChild(trH);
+  table.appendChild(thead);
+
+  // Frame rows
+  const tbody = document.createElement("tbody");
+  for (let f = 0; f < nf; f++) {
+    const tr = document.createElement("tr");
+    tr.appendChild(cell("td", `Frame ${f}`, "row-label"));
+    for (let i = 0; i < refs.length; i++) {
+      if (i >= state.cursor) {
+        tr.appendChild(cell("td", "", "cell-future"));
+        continue;
+      }
+      const step = state.trace[i];
+      const val = step.frames[f];
+      const isCurrent = (i === state.cursor - 1);
+      const isAccess = isCurrent && step.frameIndex === f;
+      let cls = step.hit ? "cell-hit" : "cell-fault";
+      if (isAccess) cls += " current-access";
+      // Highlight eviction marker in the previous state column
+      tr.appendChild(cell("td", val === null ? "·" : val, cls));
+    }
+    tbody.appendChild(tr);
+  }
+
+  // Status row
+  const trS = document.createElement("tr");
+  trS.className = "status-row";
+  trS.appendChild(cell("td", "Status", "row-label"));
+  for (let i = 0; i < refs.length; i++) {
+    if (i >= state.cursor) { trS.appendChild(cell("td", "", "cell-future")); continue; }
+    const step = state.trace[i];
+    trS.appendChild(cell("td", step.hit ? "H" : "F", step.hit ? "status-H" : "status-F"));
+  }
+  tbody.appendChild(trS);
+  table.appendChild(tbody);
+}
+
+function cell(tag, content, cls, style) {
+  const el = document.createElement(tag);
+  el.textContent = content;
+  if (cls) el.className = cls;
+  if (style) el.setAttribute("style", style);
+  return el;
+}
+
+function renderMeta() {
+  const metaList = document.getElementById("metaList");
+  const metaTitle = document.getElementById("metaTitle");
+  const metaExplain = document.getElementById("metaExplain");
+  metaList.innerHTML = "";
+  if (state.cursor === 0) {
+    metaTitle.textContent = `${state.algo} state — before any reference`;
+    metaExplain.textContent = "Frames are empty. First references will be compulsory page faults.";
+    return;
+  }
+  const cur = state.trace[state.cursor - 1];
+  metaTitle.innerHTML = `${state.algo} state after reference ${state.cursor - 1} (page ${cur.ref})`;
+  cur.meta.forEach((m, idx) => {
+    const item = document.createElement("div");
+    item.className = "meta-item";
+    if (m.page === null) {
+      item.innerHTML = `<div class="mp" style="color:var(--muted)">empty</div><div class="mv">frame ${idx}</div>`;
+    } else {
+      item.innerHTML = `<div class="mp">page ${m.page}</div><div class="mv">frame ${idx} • ${m.label} ${m.value}</div>`;
+    }
+    metaList.appendChild(item);
+  });
+  metaExplain.innerHTML = {
+    LRU: "Smaller <i>last used</i> = older. On a fault, evict the frame with the smallest value.",
+    LFU: "Smaller <i>freq</i> = less used. On a fault, evict the frame with the smallest value (oldest wins ties).",
+    OPT: "Larger <i>next use</i> = used later. On a fault, evict the frame with the largest next-use (∞ = never).",
+    FIFO: "Smaller <i>load #</i> = loaded earlier. On a fault, evict the frame with the smallest value.",
+  }[state.algo];
+}
+
+function appendLog(step) {
+  const logEl = document.getElementById("log");
+  const line = document.createElement("div");
+  line.className = `line ${step.hit ? "hit" : "fault"}`;
+  line.innerHTML = `<span class="stepn">#${step.pos + 1}</span><span class="msg"><b>ref=${step.ref}</b> — ${step.explanation}</span>`;
+  logEl.appendChild(line);
+  step.notes.forEach(n => {
+    const l2 = document.createElement("div");
+    l2.className = "line note";
+    l2.innerHTML = `<span class="stepn"></span><span class="msg">↳ ${n}</span>`;
+    logEl.appendChild(l2);
+  });
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function showFinal(hits, faults, repl) {
+  document.getElementById("finalSummary").classList.add("show");
+  document.getElementById("finalAlgo").textContent = state.algo;
+  document.getElementById("finalFaults").textContent = faults;
+  document.getElementById("finalHits").textContent = hits;
+  document.getElementById("finalRepl").textContent = repl;
+  document.getElementById("stepBtn").disabled = true;
+  document.getElementById("stepBtn").textContent = "Done";
+}
+
+// =====================================================================
+// Controls
+// =====================================================================
+function doStep() {
+  if (state.cursor >= state.trace.length) return;
+  const step = state.trace[state.cursor];
+  state.cursor++;
+  appendLog(step);
+  render();
+}
+
+document.getElementById("stepBtn").addEventListener("click", doStep);
+
+document.getElementById("resetBtn").addEventListener("click", () => {
+  state.cursor = 0;
+  stopAuto();
+  document.getElementById("log").innerHTML = "";
+  document.getElementById("finalSummary").classList.remove("show");
+  document.getElementById("stepBtn").disabled = false;
+  document.getElementById("stepBtn").textContent = "Step ▶";
+  render();
+});
+
+document.getElementById("runAllBtn").addEventListener("click", () => {
+  stopAuto();
+  while (state.cursor < state.trace.length) {
+    const step = state.trace[state.cursor];
+    state.cursor++;
+    appendLog(step);
+  }
+  render();
+});
+
+function stopAuto() {
+  if (state.autoTimer) {
+    clearTimeout(state.autoTimer);
+    state.autoTimer = null;
+  }
+  document.getElementById("autoBtn").textContent = "Auto Run";
+}
+
+document.getElementById("autoBtn").addEventListener("click", () => {
+  if (state.autoTimer) { stopAuto(); return; }
+  document.getElementById("autoBtn").textContent = "Pause";
+  const tick = () => {
+    if (state.cursor >= state.trace.length) { stopAuto(); return; }
+    doStep();
+    const speed = parseInt(document.getElementById("speed").value, 10);
+    state.autoTimer = setTimeout(tick, speed);
+  };
+  tick();
+});
+
+document.getElementById("applyBtn").addEventListener("click", rebuild);
+document.getElementById("refInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") rebuild();
+});
+
+document.querySelectorAll(".algo-tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".algo-tab").forEach(t => t.classList.remove("active"));
+    tab.classList.add("active");
+    state.algo = tab.dataset.algo;
+    rebuild();
+  });
+});
+
+// Boot
+rebuild();
+</script>
+</body>
+</html>
